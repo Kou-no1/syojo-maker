@@ -2,19 +2,19 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/certificate-generator/site/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/syojo-maker/site/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>賞状ジェネレーター</title>
     <script>
-      if (
-        location.hostname === 'kou-no1.github.io' &&
-        location.pathname.replace(/\/+$/, '/') === '/certificate-generator/'
-      ) {
-        location.replace('/certificate-generator/site/')
+      if (location.hostname === 'kou-no1.github.io') {
+        const normalizedPath = location.pathname.replace(/\/+$/, '/')
+        if (normalizedPath === '/syojo-maker/') {
+          location.replace('/syojo-maker/site/')
+        }
       }
     </script>
-    <script type="module" crossorigin src="/certificate-generator/site/assets/index-BVGEwodH.js"></script>
-    <link rel="stylesheet" crossorigin href="/certificate-generator/site/assets/index-KCVqDMel.css">
+    <script type="module" crossorigin src="/syojo-maker/site/assets/index-BVGEwodH.js"></script>
+    <link rel="stylesheet" crossorigin href="/syojo-maker/site/assets/index-KCVqDMel.css">
   </head>
   <body>
     <div id="root"></div>
