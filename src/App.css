@@ -110,7 +110,10 @@
 .segmented-control button,
 .button-row button,
 .primary-button,
+.secondary-button,
 .pager button,
+.template-list button,
+.layer-order-actions button,
 .layer-list button {
   appearance: none;
   border: 1px solid var(--line-strong);
@@ -135,7 +138,10 @@
 .segmented-control button:hover,
 .button-row button:hover,
 .primary-button:hover,
+.secondary-button:hover,
 .pager button:hover,
+.template-list button:hover,
+.layer-order-actions button:hover,
 .layer-list button:hover {
   border-color: #2b7a77;
 }
@@ -143,7 +149,10 @@
 .segmented-control button:focus-visible,
 .button-row button:focus-visible,
 .primary-button:focus-visible,
+.secondary-button:focus-visible,
 .pager button:focus-visible,
+.template-list button:focus-visible,
+.layer-order-actions button:focus-visible,
 .layer-list button:focus-visible,
 input:focus-visible,
 select:focus-visible,
@@ -217,6 +226,13 @@ textarea:focus-visible {
   border-color: #2b7a77;
 }
 
+.secondary-button {
+  width: 100%;
+  min-height: 40px;
+  margin-top: 8px;
+  background: #fff;
+}
+
 .button-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -250,6 +266,36 @@ button:disabled {
   display: grid;
   gap: 10px;
   margin-top: 12px;
+}
+
+.template-list {
+  display: grid;
+  gap: 8px;
+}
+
+.template-list button {
+  min-height: 58px;
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  text-align: left;
+}
+
+.template-list button.selected {
+  border-color: #2b7a77;
+  background: #edf8f7;
+}
+
+.template-list strong,
+.template-list small {
+  display: block;
+}
+
+.template-list small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
 }
 
 .pager {
@@ -311,6 +357,18 @@ input[type='range'] {
   gap: 8px;
   padding: 0;
   margin: 0;
+}
+
+.layer-order-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.layer-order-actions button {
+  min-height: 34px;
+  padding: 0 8px;
 }
 
 .layer-list li {

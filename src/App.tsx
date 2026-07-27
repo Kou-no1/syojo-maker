@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import './App.css'
 import { CertificateCanvas } from './components/Canvas/CertificateCanvas'
 import {
+  CERTIFICATE_TEMPLATES,
   createDefaultLayers,
   getPageSettings,
   type CertificateLayer,
@@ -13,8 +14,37 @@ import {
 
 const FONT_OPTIONS = ['Yu Mincho', 'Yu Gothic', 'Noto Serif JP', 'Noto Sans JP', 'serif', 'sans-serif']
 
+interface LoadedImageFile {
+  file: File
+  src: string
+  image: HTMLImageElement
+}
+
 function createId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+async function readImageFile(fileList: FileList | null): Promise<LoadedImageFile | null> {
+  const file = fileList?.[0]
+
+  if (!file || !/^image\/(jpeg|png)$/.test(file.type)) {
+    return null
+  }
+
+  const src = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const element = new Image()
+    element.onload = () => resolve(element)
+    element.onerror = reject
+    element.src = src
+  })
+
+  return { file, src, image }
 }
 
 function parseCsv(text: string) {
@@ -128,6 +158,7 @@ function selectedImageLayer(layer: CertificateLayer | undefined): ImageLayer | u
 function App() {
   const [orientation, setOrientation] = useState<PageOrientation>('landscape')
   const page = useMemo(() => getPageSettings(orientation), [orientation])
+  const [selectedTemplateId, setSelectedTemplateId] = useState(CERTIFICATE_TEMPLATES[0].id)
   const [layers, setLayers] = useState<CertificateLayer[]>(() => createDefaultLayers(getPageSettings('landscape')))
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>('text-name')
   const [previewScale, setPreviewScale] = useState(0.18)
@@ -135,6 +166,7 @@ function App() {
   const [rosterIndex, setRosterIndex] = useState(0)
   const [rosterMessage, setRosterMessage] = useState('CSVまたはExcelを読み込むと氏名差し込みが使えます。')
   const imageInputRef = useRef<HTMLInputElement | null>(null)
+  const backgroundInputRef = useRef<HTMLInputElement | null>(null)
   const rosterInputRef = useRef<HTMLInputElement | null>(null)
 
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId)
@@ -170,6 +202,49 @@ function App() {
     setLayers((current) =>
       current.map((layer) => (layer.id === id && layer.type === 'image' ? { ...layer, ...patch } : layer)),
     )
+  }
+
+  const normalizeLayerOrder = (orderedLayers: CertificateLayer[]) =>
+    orderedLayers.map((layer, index) => ({ ...layer, zIndex: (index + 1) * 10 }) as CertificateLayer)
+
+  const moveSelectedLayer = (direction: 'front' | 'forward' | 'backward' | 'back') => {
+    if (!selectedLayerId) {
+      return
+    }
+
+    setLayers((current) => {
+      const ordered = [...current].sort((a, b) => a.zIndex - b.zIndex)
+      const currentIndex = ordered.findIndex((layer) => layer.id === selectedLayerId)
+
+      if (currentIndex < 0) {
+        return current
+      }
+
+      const [target] = ordered.splice(currentIndex, 1)
+      const nextIndex =
+        direction === 'front'
+          ? ordered.length
+          : direction === 'back'
+            ? 0
+            : direction === 'forward'
+              ? Math.min(ordered.length, currentIndex + 1)
+              : Math.max(0, currentIndex - 1)
+
+      ordered.splice(nextIndex, 0, target)
+      return normalizeLayerOrder(ordered)
+    })
+  }
+
+  const applyTemplate = (templateId: string) => {
+    const confirmed = window.confirm('テンプレートを切り替えると、現在のレイヤー配置を新しい初期配置で置き換えます。')
+
+    if (!confirmed) {
+      return
+    }
+
+    setSelectedTemplateId(templateId)
+    setLayers(createDefaultLayers(page, templateId))
+    setSelectedLayerId('text-name')
   }
 
   const changeOrientation = (nextOrientation: PageOrientation) => {
@@ -219,47 +294,68 @@ function App() {
   }
 
   const handleImageUpload = async (fileList: FileList | null) => {
-    const file = fileList?.[0]
+    const loaded = await readImageFile(fileList)
 
-    if (!file || !/^image\/(jpeg|png)$/.test(file.type)) {
+    if (!loaded) {
       return
     }
 
-    const src = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = reject
-      reader.readAsDataURL(file)
-    })
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const element = new Image()
-      element.onload = () => resolve(element)
-      element.onerror = reject
-      element.src = src
-    })
-
     const id = createId('image')
     const maxZ = Math.max(...layers.map((layer) => layer.zIndex), 0)
-    const aspect = image.naturalWidth / image.naturalHeight
+    const aspect = loaded.image.naturalWidth / loaded.image.naturalHeight
     const width = Math.min(page.widthMm * 0.42, 95)
     const nextLayer: ImageLayer = {
       id,
       type: 'image',
-      role: 'background',
-      label: file.name,
-      fileName: file.name,
-      src,
+      role: 'decorativeImage',
+      label: loaded.file.name,
+      fileName: loaded.file.name,
+      src: loaded.src,
       x: page.widthMm * 0.12,
       y: page.heightMm * 0.2,
       width,
       height: width / aspect,
       rotation: 0,
       zIndex: maxZ + 10,
+      opacity: 1,
       crop: { x: 0, y: 0, width: 100, height: 100 },
       adjustments: { brightness: 0, contrast: 0 },
     }
 
     setLayers((current) => [...current, nextLayer])
+    setSelectedLayerId(id)
+  }
+
+  const handleBackgroundUpload = async (fileList: FileList | null) => {
+    const loaded = await readImageFile(fileList)
+
+    if (!loaded) {
+      return
+    }
+
+    const existingBackground = layers.find(
+      (layer): layer is ImageLayer => layer.type === 'image' && layer.role === 'background',
+    )
+    const id = existingBackground?.id ?? createId('background')
+    const nextLayer: ImageLayer = {
+      id,
+      type: 'image',
+      role: 'background',
+      label: '背景画像',
+      fileName: loaded.file.name,
+      src: loaded.src,
+      x: existingBackground?.x ?? 0,
+      y: existingBackground?.y ?? 0,
+      width: existingBackground?.width ?? page.widthMm,
+      height: existingBackground?.height ?? page.heightMm,
+      rotation: existingBackground?.rotation ?? 0,
+      zIndex: 0,
+      opacity: existingBackground?.opacity ?? 1,
+      crop: existingBackground?.crop ?? { x: 0, y: 0, width: 100, height: 100 },
+      adjustments: existingBackground?.adjustments ?? { brightness: 0, contrast: 0 },
+    }
+
+    setLayers((current) => normalizeLayerOrder([nextLayer, ...current.filter((layer) => layer.id !== id)]))
     setSelectedLayerId(id)
   }
 
@@ -347,6 +443,27 @@ function App() {
           </section>
 
           <section className="panel-section">
+            <div className="panel-heading">
+              <p className="section-label">テンプレート</p>
+              <strong>{CERTIFICATE_TEMPLATES.length}種類</strong>
+            </div>
+            <div className="template-list">
+              {CERTIFICATE_TEMPLATES.map((template) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  className={selectedTemplateId === template.id ? 'selected' : ''}
+                  aria-pressed={selectedTemplateId === template.id}
+                  onClick={() => applyTemplate(template.id)}
+                >
+                  <strong>{template.name}</strong>
+                  <small>{template.description}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="panel-section">
             <p className="section-label">画像</p>
             <input
               ref={imageInputRef}
@@ -357,6 +474,16 @@ function App() {
             />
             <button className="primary-button" type="button" onClick={() => imageInputRef.current?.click()}>
               画像を追加
+            </button>
+            <input
+              ref={backgroundInputRef}
+              className="hidden-input"
+              type="file"
+              accept="image/png,image/jpeg"
+              onChange={(event) => handleBackgroundUpload(event.target.files)}
+            />
+            <button className="secondary-button" type="button" onClick={() => backgroundInputRef.current?.click()}>
+              背景画像を設定
             </button>
           </section>
 
@@ -451,6 +578,20 @@ function App() {
               <p className="section-label">レイヤー</p>
               <strong>{layers.length}</strong>
             </div>
+            <div className="layer-order-actions" role="group" aria-label="レイヤーの重なり順">
+              <button type="button" onClick={() => moveSelectedLayer('front')} disabled={!selectedLayerId}>
+                最前面
+              </button>
+              <button type="button" onClick={() => moveSelectedLayer('forward')} disabled={!selectedLayerId}>
+                前面
+              </button>
+              <button type="button" onClick={() => moveSelectedLayer('backward')} disabled={!selectedLayerId}>
+                背面
+              </button>
+              <button type="button" onClick={() => moveSelectedLayer('back')} disabled={!selectedLayerId}>
+                最背面
+              </button>
+            </div>
             <ol className="layer-list">
               {[...layers]
                 .sort((a, b) => b.zIndex - a.zIndex)
@@ -474,7 +615,13 @@ function App() {
             <section className="panel-section property-form">
               <div className="panel-heading">
                 <p className="section-label">選択中</p>
-                <strong>{selectedLayer.type === 'image' ? '画像' : 'テキスト'}</strong>
+                <strong>
+                  {selectedLayer.type === 'image'
+                    ? selectedLayer.role === 'background'
+                      ? '背景画像'
+                      : '画像'
+                    : 'テキスト'}
+                </strong>
               </div>
 
               <label>
@@ -573,6 +720,20 @@ function App() {
 
               {imageLayer ? (
                 <>
+                  <label>
+                    透明度 {Math.round((imageLayer.opacity ?? 1) * 100)}%
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={Math.round((imageLayer.opacity ?? 1) * 100)}
+                      onChange={(event) =>
+                        updateImageLayer(imageLayer.id, {
+                          opacity: Number(event.target.value) / 100,
+                        })
+                      }
+                    />
+                  </label>
                   <label>
                     明るさ {imageLayer.adjustments.brightness}
                     <input

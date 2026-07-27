@@ -2,9 +2,11 @@ export type PageOrientation = 'portrait' | 'landscape'
 export type PageSize = 'A4'
 export type LayerRole =
   | 'background'
+  | 'decorativeImage'
   | 'recipientName'
   | 'body'
   | 'issuer'
+  | 'issueDate'
   | 'schoolName'
   | 'teacherName'
   | 'freeText'
@@ -35,6 +37,7 @@ export interface ImageLayer extends BaseLayer {
   type: 'image'
   src: string
   fileName: string
+  opacity: number
   crop: {
     x: number
     y: number
@@ -66,6 +69,20 @@ export interface RosterData {
   nameColumn: string
 }
 
+export interface CertificateTemplate {
+  id: string
+  name: string
+  description: string
+}
+
+interface TemplatePreset extends CertificateTemplate {
+  title: string
+  nameTemplate: string
+  body: string
+  schoolName: string
+  teacherName: string
+}
+
 export const A4_DPI = 300
 
 export const A4_SIZE_MM = {
@@ -78,6 +95,55 @@ export const A4_SIZE_MM = {
     height: 210,
   },
 } as const satisfies Record<PageOrientation, { width: number; height: number }>
+
+const TEMPLATE_PRESETS: TemplatePreset[] = [
+  {
+    id: 'standard',
+    name: '表彰状',
+    description: '学習や生活全般のがんばりを伝える標準テンプレート',
+    title: '表彰状',
+    nameTemplate: '{{name}} さん',
+    body: 'あなたは日々の学習と生活にまじめに取り組み\n友だちと協力しながらすばらしい成長を見せました\nよってここにその努力を表彰します',
+    schoolName: '〇〇小学校',
+    teacherName: '担任　〇〇 〇〇',
+  },
+  {
+    id: 'effort',
+    name: 'がんばり賞',
+    description: '努力や継続をほめたい場面に使いやすいテンプレート',
+    title: 'がんばり賞',
+    nameTemplate: '{{name}} さん',
+    body: 'あなたは目標に向かってこつこつ努力を続け\n最後まであきらめずに取り組むことができました\nそのがんばりをたたえここに賞します',
+    schoolName: '〇〇小学校',
+    teacherName: '担任　〇〇 〇〇',
+  },
+  {
+    id: 'reading',
+    name: '読書賞',
+    description: '読書活動や図書イベントの表彰向けテンプレート',
+    title: '読書賞',
+    nameTemplate: '{{name}} さん',
+    body: 'あなたはたくさんの本に親しみ\n物語や知識の世界を広げることができました\nその読書への取り組みをここに賞します',
+    schoolName: '〇〇小学校',
+    teacherName: '担任　〇〇 〇〇',
+  },
+  {
+    id: 'friendship',
+    name: 'なかよし賞',
+    description: '友だちへの思いやりや協力を表彰するテンプレート',
+    title: 'なかよし賞',
+    nameTemplate: '{{name}} さん',
+    body: 'あなたは友だちの気持ちを大切にし\nあたたかい声かけと協力でクラスを明るくしました\nそのやさしさをたたえここに賞します',
+    schoolName: '〇〇小学校',
+    teacherName: '担任　〇〇 〇〇',
+  },
+]
+
+export const CERTIFICATE_TEMPLATES: CertificateTemplate[] = TEMPLATE_PRESETS.map(({ id, name, description }) => ({
+  id,
+  name,
+  description,
+}))
 
 export function mmToPixels(mm: number, dpi = A4_DPI) {
   return Math.round((mm / 25.4) * dpi)
@@ -97,9 +163,14 @@ export function getPageSettings(orientation: PageOrientation): PageSettings {
   }
 }
 
-export function createDefaultLayers(page: PageSettings): CertificateLayer[] {
+function formatIssueDate(date = new Date()) {
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
+}
+
+export function createDefaultLayers(page: PageSettings, templateId = 'standard'): CertificateLayer[] {
   const pageWidth = page.widthMm
   const pageHeight = page.heightMm
+  const preset = TEMPLATE_PRESETS.find((template) => template.id === templateId) ?? TEMPLATE_PRESETS[0]
 
   return [
     {
@@ -116,7 +187,7 @@ export function createDefaultLayers(page: PageSettings): CertificateLayer[] {
       font: 'Yu Mincho',
       fontSize: 34,
       align: 'center',
-      text: '表彰状',
+      text: preset.title,
     },
     {
       id: 'text-name',
@@ -133,8 +204,8 @@ export function createDefaultLayers(page: PageSettings): CertificateLayer[] {
       fontSize: 28,
       align: 'center',
       bind: 'name',
-      template: '{{name}}　さん',
-      text: '{{name}}　さん',
+      template: preset.nameTemplate,
+      text: preset.nameTemplate,
     },
     {
       id: 'text-body',
@@ -150,7 +221,23 @@ export function createDefaultLayers(page: PageSettings): CertificateLayer[] {
       font: 'Yu Mincho',
       fontSize: 13,
       align: 'center',
-      text: 'あなたは日々の学習と生活に真剣に取り組み\n友だちと協力しながら立派な成果をおさめました\nよってここにその努力をたたえ表彰します',
+      text: preset.body,
+    },
+    {
+      id: 'text-date',
+      type: 'text',
+      role: 'issueDate',
+      label: '発行日',
+      x: pageWidth * 0.63,
+      y: pageHeight * 0.71,
+      width: pageWidth * 0.25,
+      height: pageHeight * 0.05,
+      rotation: 0,
+      zIndex: 40,
+      font: 'Yu Mincho',
+      fontSize: 14,
+      align: 'left',
+      text: formatIssueDate(),
     },
     {
       id: 'text-school',
@@ -162,11 +249,11 @@ export function createDefaultLayers(page: PageSettings): CertificateLayer[] {
       width: pageWidth * 0.25,
       height: pageHeight * 0.05,
       rotation: 0,
-      zIndex: 40,
+      zIndex: 50,
       font: 'Yu Mincho',
       fontSize: 14,
       align: 'left',
-      text: '〇〇小学校',
+      text: preset.schoolName,
     },
     {
       id: 'text-teacher',
@@ -178,11 +265,11 @@ export function createDefaultLayers(page: PageSettings): CertificateLayer[] {
       width: pageWidth * 0.25,
       height: pageHeight * 0.05,
       rotation: 0,
-      zIndex: 50,
+      zIndex: 60,
       font: 'Yu Mincho',
       fontSize: 14,
       align: 'left',
-      text: '担任　〇〇　〇〇',
+      text: preset.teacherName,
     },
   ]
 }

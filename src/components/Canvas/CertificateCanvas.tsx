@@ -123,10 +123,12 @@ function drawImageLayer(
   context.save()
   context.translate(layer.x + layer.width / 2, layer.y + layer.height / 2)
   context.rotate((layer.rotation * Math.PI) / 180)
+  context.globalAlpha = layer.opacity ?? 1
   context.filter = `brightness(${100 + layer.adjustments.brightness}%) contrast(${
     100 + layer.adjustments.contrast
   }%)`
   context.drawImage(loadedImage, sx, sy, sw, sh, -layer.width / 2, -layer.height / 2, layer.width, layer.height)
+  context.globalAlpha = 1
   context.filter = 'none'
 
   if (selected) {
