@@ -1,5 +1,6 @@
 export type PageOrientation = 'portrait' | 'landscape'
 export type PageSize = 'A4'
+export type FrameStyle = 'gold' | 'simple' | 'japanese' | 'none'
 export type LayerRole =
   | 'background'
   | 'decorativeImage'

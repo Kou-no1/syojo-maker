@@ -6,6 +6,7 @@ import {
   createDefaultLayers,
   getPageSettings,
   type CertificateLayer,
+  type FrameStyle,
   type ImageLayer,
   type PageOrientation,
   type RosterData,
@@ -13,6 +14,12 @@ import {
 } from './models/template'
 
 const FONT_OPTIONS = ['Yu Mincho', 'Yu Gothic', 'Noto Serif JP', 'Noto Sans JP', 'serif', 'sans-serif']
+const FRAME_OPTIONS: { id: FrameStyle; label: string; description: string }[] = [
+  { id: 'gold', label: '金色の装飾枠', description: '標準の賞状らしい二重枠' },
+  { id: 'simple', label: 'シンプル線枠', description: '印刷しやすい細線の枠' },
+  { id: 'japanese', label: '和風の枠', description: '落ち着いた朱色と藍色の枠' },
+  { id: 'none', label: '枠線なし', description: '背景画像や台紙素材を使う場合' },
+]
 
 interface LoadedImageFile {
   file: File
@@ -159,6 +166,7 @@ function App() {
   const [orientation, setOrientation] = useState<PageOrientation>('landscape')
   const page = useMemo(() => getPageSettings(orientation), [orientation])
   const [selectedTemplateId, setSelectedTemplateId] = useState(CERTIFICATE_TEMPLATES[0].id)
+  const [frameStyle, setFrameStyle] = useState<FrameStyle>('gold')
   const [layers, setLayers] = useState<CertificateLayer[]>(() => createDefaultLayers(getPageSettings('landscape')))
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>('text-name')
   const [previewScale, setPreviewScale] = useState(0.18)
@@ -202,6 +210,14 @@ function App() {
     setLayers((current) =>
       current.map((layer) => (layer.id === id && layer.type === 'image' ? { ...layer, ...patch } : layer)),
     )
+  }
+
+  const setLayerRotation = (id: string, rotation: number) => {
+    updateLayer(id, { rotation: Math.max(-180, Math.min(180, Math.round(rotation))) })
+  }
+
+  const setTextFontSize = (id: string, fontSize: number) => {
+    updateTextLayer(id, { fontSize: Math.max(8, Math.min(56, Math.round(fontSize))) })
   }
 
   const normalizeLayerOrder = (orderedLayers: CertificateLayer[]) =>
@@ -464,6 +480,30 @@ function App() {
           </section>
 
           <section className="panel-section">
+            <div className="panel-heading">
+              <p className="section-label">枠線</p>
+              <strong>{FRAME_OPTIONS.find((option) => option.id === frameStyle)?.label}</strong>
+            </div>
+            <div className="frame-style-list">
+              {FRAME_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className={frameStyle === option.id ? 'selected' : ''}
+                  aria-pressed={frameStyle === option.id}
+                  onClick={() => setFrameStyle(option.id)}
+                >
+                  <span className={`frame-swatch ${option.id}`} aria-hidden="true" />
+                  <span>
+                    <strong>{option.label}</strong>
+                    <small>{option.description}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="panel-section">
             <p className="section-label">画像</p>
             <input
               ref={imageInputRef}
@@ -565,6 +605,7 @@ function App() {
         <CertificateCanvas
           layers={layers}
           page={page}
+          frameStyle={frameStyle}
           previewName={previewName}
           previewScale={previewScale}
           selectedLayerId={selectedLayerId}
@@ -667,16 +708,47 @@ function App() {
                 </label>
               </div>
 
-              <label>
-                回転 {selectedLayer.rotation}°
+              <div className="control-block">
+                <label htmlFor="layer-rotation-range">回転</label>
                 <input
+                  id="layer-rotation-range"
                   type="range"
                   min="-180"
                   max="180"
                   value={selectedLayer.rotation}
-                  onChange={(event) => updateLayer(selectedLayer.id, { rotation: Number(event.target.value) })}
+                  onChange={(event) => setLayerRotation(selectedLayer.id, Number(event.target.value))}
                 />
-              </label>
+                <div className="rotation-controls">
+                  <button
+                    type="button"
+                    aria-label="回転を1度戻す"
+                    onClick={() => setLayerRotation(selectedLayer.id, selectedLayer.rotation - 1)}
+                  >
+                    -1°
+                  </button>
+                  <label>
+                    角度
+                    <input
+                      type="number"
+                      min="-180"
+                      max="180"
+                      step="1"
+                      value={selectedLayer.rotation}
+                      onChange={(event) => setLayerRotation(selectedLayer.id, Number(event.target.value))}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    aria-label="回転を1度進める"
+                    onClick={() => setLayerRotation(selectedLayer.id, selectedLayer.rotation + 1)}
+                  >
+                    +1°
+                  </button>
+                  <button type="button" onClick={() => setLayerRotation(selectedLayer.id, 0)}>
+                    0°にリセット
+                  </button>
+                </div>
+              </div>
 
               {textLayer ? (
                 <>
@@ -705,16 +777,28 @@ function App() {
                       ))}
                     </select>
                   </label>
-                  <label>
-                    サイズ {textLayer.fontSize}px
+                  <div className="control-block">
+                    <label htmlFor="text-font-size-range">文字サイズ</label>
                     <input
+                      id="text-font-size-range"
                       type="range"
                       min="8"
                       max="56"
                       value={textLayer.fontSize}
-                      onChange={(event) => updateTextLayer(textLayer.id, { fontSize: Number(event.target.value) })}
+                      onChange={(event) => setTextFontSize(textLayer.id, Number(event.target.value))}
                     />
-                  </label>
+                    <label className="inline-number-field">
+                      数値
+                      <input
+                        type="number"
+                        min="8"
+                        max="56"
+                        step="1"
+                        value={textLayer.fontSize}
+                        onChange={(event) => setTextFontSize(textLayer.id, Number(event.target.value))}
+                      />
+                    </label>
+                  </div>
                 </>
               ) : null}
 

@@ -1,16 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CertificateLayer, ImageLayer, PageSettings, TextLayer } from '../../models/template'
+import type { CertificateLayer, FrameStyle, ImageLayer, PageSettings, TextLayer } from '../../models/template'
 
 type DragMode = 'move' | 'resize'
+type GuideOrientation = 'vertical' | 'horizontal'
 
 interface CertificateCanvasProps {
   layers: CertificateLayer[]
   page: PageSettings
+  frameStyle: FrameStyle
   previewName: string
   previewScale: number
   selectedLayerId: string | null
   onChangeLayer: (id: string, patch: Partial<CertificateLayer>) => void
   onSelectLayer: (id: string | null) => void
+}
+
+interface AlignmentGuide {
+  orientation: GuideOrientation
+  position: number
 }
 
 interface LoadedImage {
@@ -28,6 +35,14 @@ interface DragState {
   layerWidth: number
   layerHeight: number
 }
+
+interface SnapCandidate {
+  value: number
+  distance: number
+  guide: AlignmentGuide
+}
+
+const SNAP_THRESHOLD_MM = 2
 
 function drawRoundedRect(
   context: CanvasRenderingContext2D,
@@ -48,6 +63,98 @@ function drawRoundedRect(
   context.lineTo(x, y + radius)
   context.quadraticCurveTo(x, y, x + radius, y)
   context.closePath()
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function clampLayerPosition(layer: CertificateLayer, x: number, y: number, page: PageSettings) {
+  return {
+    x: clamp(x, 0, Math.max(0, page.widthMm - layer.width)),
+    y: clamp(y, 0, Math.max(0, page.heightMm - layer.height)),
+  }
+}
+
+function pickSnapCandidate(candidates: SnapCandidate[]) {
+  return candidates
+    .filter((candidate) => candidate.distance <= SNAP_THRESHOLD_MM)
+    .sort((a, b) => a.distance - b.distance)[0]
+}
+
+function snapLayerPosition(
+  layer: CertificateLayer,
+  nextX: number,
+  nextY: number,
+  layers: CertificateLayer[],
+  page: PageSettings,
+) {
+  const clamped = clampLayerPosition(layer, nextX, nextY, page)
+  const layerLeft = clamped.x
+  const layerRight = clamped.x + layer.width
+  const layerTop = clamped.y
+  const layerBottom = clamped.y + layer.height
+  const layerCenterX = clamped.x + layer.width / 2
+  const layerCenterY = clamped.y + layer.height / 2
+  const pageCenterX = page.widthMm / 2
+  const pageCenterY = page.heightMm / 2
+  const xCandidates: SnapCandidate[] = [
+    {
+      value: pageCenterX - layer.width / 2,
+      distance: Math.abs(layerCenterX - pageCenterX),
+      guide: { orientation: 'vertical', position: pageCenterX },
+    },
+  ]
+  const yCandidates: SnapCandidate[] = [
+    {
+      value: pageCenterY - layer.height / 2,
+      distance: Math.abs(layerCenterY - pageCenterY),
+      guide: { orientation: 'horizontal', position: pageCenterY },
+    },
+  ]
+
+  layers
+    .filter((other) => other.id !== layer.id)
+    .forEach((other) => {
+      const otherLeft = other.x
+      const otherRight = other.x + other.width
+      const otherTop = other.y
+      const otherBottom = other.y + other.height
+
+      ;[otherLeft, otherRight].forEach((targetX) => {
+        xCandidates.push({
+          value: targetX,
+          distance: Math.abs(layerLeft - targetX),
+          guide: { orientation: 'vertical', position: targetX },
+        })
+        xCandidates.push({
+          value: targetX - layer.width,
+          distance: Math.abs(layerRight - targetX),
+          guide: { orientation: 'vertical', position: targetX },
+        })
+      })
+
+      ;[otherTop, otherBottom].forEach((targetY) => {
+        yCandidates.push({
+          value: targetY,
+          distance: Math.abs(layerTop - targetY),
+          guide: { orientation: 'horizontal', position: targetY },
+        })
+        yCandidates.push({
+          value: targetY - layer.height,
+          distance: Math.abs(layerBottom - targetY),
+          guide: { orientation: 'horizontal', position: targetY },
+        })
+      })
+    })
+
+  const xSnap = pickSnapCandidate(xCandidates)
+  const ySnap = pickSnapCandidate(yCandidates)
+  const snappedX = xSnap ? clampLayerPosition(layer, xSnap.value, clamped.y, page).x : clamped.x
+  const snappedY = ySnap ? clampLayerPosition(layer, snappedX, ySnap.value, page).y : clamped.y
+  const guides = [xSnap?.guide, ySnap?.guide].filter((guide): guide is AlignmentGuide => Boolean(guide))
+
+  return { x: snappedX, y: snappedY, guides }
 }
 
 function renderText(layer: TextLayer, previewName: string) {
@@ -146,7 +253,7 @@ function drawImageLayer(
   context.restore()
 }
 
-function drawCertificateFrame(context: CanvasRenderingContext2D, page: PageSettings) {
+function drawCertificateFrame(context: CanvasRenderingContext2D, page: PageSettings, frameStyle: FrameStyle) {
   const width = page.widthMm
   const height = page.heightMm
   const shortSide = Math.min(width, height)
@@ -156,6 +263,55 @@ function drawCertificateFrame(context: CanvasRenderingContext2D, page: PageSetti
   context.clearRect(0, 0, width, height)
   context.fillStyle = '#fffdf7'
   context.fillRect(0, 0, width, height)
+
+  if (frameStyle === 'none') {
+    return
+  }
+
+  if (frameStyle === 'simple') {
+    context.strokeStyle = '#3f3f46'
+    context.lineWidth = 0.9
+    drawRoundedRect(context, outerMargin, outerMargin, width - outerMargin * 2, height - outerMargin * 2, 1.5)
+    context.stroke()
+
+    context.strokeStyle = '#aeb4bd'
+    context.lineWidth = 0.45
+    drawRoundedRect(context, innerMargin, innerMargin, width - innerMargin * 2, height - innerMargin * 2, 1)
+    context.stroke()
+    return
+  }
+
+  if (frameStyle === 'japanese') {
+    context.strokeStyle = '#9d2f28'
+    context.lineWidth = 1.3
+    drawRoundedRect(context, outerMargin, outerMargin, width - outerMargin * 2, height - outerMargin * 2, 3)
+    context.stroke()
+
+    context.strokeStyle = '#1f4e79'
+    context.lineWidth = 0.7
+    drawRoundedRect(context, innerMargin, innerMargin, width - innerMargin * 2, height - innerMargin * 2, 2)
+    context.stroke()
+
+    const accentLength = shortSide * 0.036
+    const accentOffset = innerMargin + shortSide * 0.018
+    context.strokeStyle = '#c79b45'
+    context.lineWidth = 0.75
+    context.beginPath()
+    context.moveTo(accentOffset, accentOffset + accentLength)
+    context.lineTo(accentOffset, accentOffset)
+    context.lineTo(accentOffset + accentLength, accentOffset)
+    context.moveTo(width - accentOffset - accentLength, accentOffset)
+    context.lineTo(width - accentOffset, accentOffset)
+    context.lineTo(width - accentOffset, accentOffset + accentLength)
+    context.moveTo(accentOffset, height - accentOffset - accentLength)
+    context.lineTo(accentOffset, height - accentOffset)
+    context.lineTo(accentOffset + accentLength, height - accentOffset)
+    context.moveTo(width - accentOffset - accentLength, height - accentOffset)
+    context.lineTo(width - accentOffset, height - accentOffset)
+    context.lineTo(width - accentOffset, height - accentOffset - accentLength)
+    context.stroke()
+    return
+  }
 
   const gradient = context.createLinearGradient(0, 0, width, height)
   gradient.addColorStop(0, '#b78624')
@@ -171,6 +327,31 @@ function drawCertificateFrame(context: CanvasRenderingContext2D, page: PageSetti
   context.lineWidth = 0.8
   drawRoundedRect(context, innerMargin, innerMargin, width - innerMargin * 2, height - innerMargin * 2, 3)
   context.stroke()
+}
+
+function drawAlignmentGuides(context: CanvasRenderingContext2D, page: PageSettings, guides: AlignmentGuide[]) {
+  if (!guides.length) {
+    return
+  }
+
+  context.save()
+  context.strokeStyle = '#1b8fd8'
+  context.lineWidth = 0.45
+  context.setLineDash([1.6, 1.6])
+
+  guides.forEach((guide) => {
+    context.beginPath()
+    if (guide.orientation === 'vertical') {
+      context.moveTo(guide.position, 0)
+      context.lineTo(guide.position, page.heightMm)
+    } else {
+      context.moveTo(0, guide.position)
+      context.lineTo(page.widthMm, guide.position)
+    }
+    context.stroke()
+  })
+
+  context.restore()
 }
 
 function transformPointIntoLayer(pointX: number, pointY: number, layer: CertificateLayer) {
@@ -199,6 +380,7 @@ function isResizeHit(pointX: number, pointY: number, layer: CertificateLayer) {
 export function CertificateCanvas({
   layers,
   page,
+  frameStyle,
   previewName,
   previewScale,
   selectedLayerId,
@@ -207,6 +389,7 @@ export function CertificateCanvas({
 }: CertificateCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [loadedImages, setLoadedImages] = useState<LoadedImage[]>([])
+  const [alignmentGuides, setAlignmentGuides] = useState<AlignmentGuide[]>([])
   const dragStateRef = useRef<DragState | null>(null)
 
   const loadedImageMap = useMemo(() => {
@@ -257,7 +440,7 @@ export function CertificateCanvas({
 
     const pxPerMm = page.pixelWidth / page.widthMm
     context.setTransform(pxPerMm, 0, 0, pxPerMm, 0, 0)
-    drawCertificateFrame(context, page)
+    drawCertificateFrame(context, page, frameStyle)
 
     const orderedLayers = [...layers].sort((a, b) => a.zIndex - b.zIndex)
     orderedLayers.forEach((layer) => {
@@ -267,7 +450,8 @@ export function CertificateCanvas({
         drawTextLayer(context, layer, previewName, layer.id === selectedLayerId)
       }
     })
-  }, [layers, loadedImageMap, page, previewName, selectedLayerId])
+    drawAlignmentGuides(context, page, alignmentGuides)
+  }, [alignmentGuides, frameStyle, layers, loadedImageMap, page, previewName, selectedLayerId])
 
   const displayWidth = Math.round(page.pixelWidth * previewScale)
   const displayHeight = Math.round(page.pixelHeight * previewScale)
@@ -293,6 +477,7 @@ export function CertificateCanvas({
 
     if (!hit) {
       onSelectLayer(null)
+      setAlignmentGuides([])
       return
     }
 
@@ -322,13 +507,22 @@ export function CertificateCanvas({
     const dy = point.y - dragState.startY
 
     if (dragState.mode === 'move') {
+      const layer = layers.find((item) => item.id === dragState.id)
+
+      if (!layer) {
+        return
+      }
+
+      const snapped = snapLayerPosition(layer, dragState.layerX + dx, dragState.layerY + dy, layers, page)
+      setAlignmentGuides(snapped.guides)
       onChangeLayer(dragState.id, {
-        x: Math.max(0, Math.min(page.widthMm - 4, dragState.layerX + dx)),
-        y: Math.max(0, Math.min(page.heightMm - 4, dragState.layerY + dy)),
+        x: snapped.x,
+        y: snapped.y,
       })
       return
     }
 
+    setAlignmentGuides([])
     onChangeLayer(dragState.id, {
       width: Math.max(12, dragState.layerWidth + dx),
       height: Math.max(8, dragState.layerHeight + dy),
@@ -337,6 +531,7 @@ export function CertificateCanvas({
 
   const stopDragging = (event: React.PointerEvent<HTMLCanvasElement>) => {
     dragStateRef.current = null
+    setAlignmentGuides([])
 
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
