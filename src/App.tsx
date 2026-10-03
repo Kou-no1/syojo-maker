@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { CertificateCanvas } from './components/Canvas/CertificateCanvas'
 import {
@@ -9,6 +9,7 @@ import {
   type FrameStyle,
   type ImageLayer,
   type PageOrientation,
+  type PageSettings,
   type RosterData,
   type TextLayer,
 } from './models/template'
@@ -20,6 +21,13 @@ const FRAME_OPTIONS: { id: FrameStyle; label: string; description: string }[] = 
   { id: 'japanese', label: '和風の枠', description: '落ち着いた朱色と藍色の枠' },
   { id: 'none', label: '枠線なし', description: '背景画像や台紙素材を使う場合' },
 ]
+const TEXT_ALIGN_OPTIONS: { id: TextLayer['align']; label: string }[] = [
+  { id: 'left', label: '左' },
+  { id: 'center', label: '中央' },
+  { id: 'right', label: '右' },
+]
+const MIN_LAYER_WIDTH_MM = 12
+const MIN_LAYER_HEIGHT_MM = 8
 
 interface LoadedImageFile {
   file: File
@@ -29,6 +37,24 @@ interface LoadedImageFile {
 
 function createId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function clampNumber(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function finiteOrFallback(value: number | undefined, fallback: number) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function constrainLayerGeometry(layer: CertificateLayer, patch: Partial<CertificateLayer>, page: PageSettings) {
+  const next = { ...layer, ...patch } as CertificateLayer
+  const width = clampNumber(finiteOrFallback(next.width, layer.width), MIN_LAYER_WIDTH_MM, page.widthMm)
+  const height = clampNumber(finiteOrFallback(next.height, layer.height), MIN_LAYER_HEIGHT_MM, page.heightMm)
+  const x = clampNumber(finiteOrFallback(next.x, layer.x), 0, Math.max(0, page.widthMm - width))
+  const y = clampNumber(finiteOrFallback(next.y, layer.y), 0, Math.max(0, page.heightMm - height))
+
+  return { ...next, x, y, width, height } as CertificateLayer
 }
 
 async function readImageFile(fileList: FileList | null): Promise<LoadedImageFile | null> {
@@ -196,9 +222,13 @@ function App() {
 
   const updateLayer = (id: string, patch: Partial<CertificateLayer>) => {
     setLayers((current) =>
-      current.map((layer) => (layer.id === id ? ({ ...layer, ...patch } as CertificateLayer) : layer)),
+      current.map((layer) => (layer.id === id ? constrainLayerGeometry(layer, patch, page) : layer)),
     )
   }
+
+  useEffect(() => {
+    setLayers((current) => current.map((layer) => constrainLayerGeometry(layer, {}, page)))
+  }, [page])
 
   const updateTextLayer = (id: string, patch: Partial<TextLayer>) => {
     setLayers((current) =>
@@ -678,6 +708,9 @@ function App() {
                   X
                   <input
                     type="number"
+                    min="0"
+                    max={Math.max(0, Math.floor(page.widthMm - selectedLayer.width))}
+                    step="1"
                     value={Math.round(selectedLayer.x)}
                     onChange={(event) => updateLayer(selectedLayer.id, { x: Number(event.target.value) })}
                   />
@@ -686,6 +719,9 @@ function App() {
                   Y
                   <input
                     type="number"
+                    min="0"
+                    max={Math.max(0, Math.floor(page.heightMm - selectedLayer.height))}
+                    step="1"
                     value={Math.round(selectedLayer.y)}
                     onChange={(event) => updateLayer(selectedLayer.id, { y: Number(event.target.value) })}
                   />
@@ -694,6 +730,9 @@ function App() {
                   幅
                   <input
                     type="number"
+                    min={MIN_LAYER_WIDTH_MM}
+                    max={Math.floor(page.widthMm)}
+                    step="1"
                     value={Math.round(selectedLayer.width)}
                     onChange={(event) => updateLayer(selectedLayer.id, { width: Number(event.target.value) })}
                   />
@@ -702,6 +741,9 @@ function App() {
                   高さ
                   <input
                     type="number"
+                    min={MIN_LAYER_HEIGHT_MM}
+                    max={Math.floor(page.heightMm)}
+                    step="1"
                     value={Math.round(selectedLayer.height)}
                     onChange={(event) => updateLayer(selectedLayer.id, { height: Number(event.target.value) })}
                   />
@@ -798,6 +840,22 @@ function App() {
                         onChange={(event) => setTextFontSize(textLayer.id, Number(event.target.value))}
                       />
                     </label>
+                  </div>
+                  <div className="control-block">
+                    <span className="control-label">文字そろえ</span>
+                    <div className="text-align-control" role="group" aria-label="文字そろえ">
+                      {TEXT_ALIGN_OPTIONS.map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          className={textLayer.align === option.id ? 'selected' : ''}
+                          aria-pressed={textLayer.align === option.id}
+                          onClick={() => updateTextLayer(textLayer.id, { align: option.id })}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </>
               ) : null}

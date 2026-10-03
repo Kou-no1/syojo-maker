@@ -116,6 +116,7 @@
 .frame-style-list button,
 .layer-order-actions button,
 .rotation-controls button,
+.text-align-control button,
 .layer-list button {
   appearance: none;
   border: 1px solid var(--line-strong);
@@ -146,6 +147,7 @@
 .frame-style-list button:hover,
 .layer-order-actions button:hover,
 .rotation-controls button:hover,
+.text-align-control button:hover,
 .layer-list button:hover {
   border-color: #2b7a77;
 }
@@ -159,6 +161,7 @@
 .frame-style-list button:focus-visible,
 .layer-order-actions button:focus-visible,
 .rotation-controls button:focus-visible,
+.text-align-control button:focus-visible,
 .layer-list button:focus-visible,
 input:focus-visible,
 select:focus-visible,
@@ -488,6 +491,7 @@ input[type='range'] {
 .property-form label,
 .roster-controls label,
 .control-block > label,
+.control-label,
 .inline-number-field {
   display: grid;
   gap: 6px;
@@ -515,6 +519,22 @@ input[type='range'] {
 
 .rotation-controls button:last-child {
   grid-column: 1 / -1;
+}
+
+.text-align-control {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.text-align-control button {
+  min-height: 36px;
+}
+
+.text-align-control button.selected {
+  border-color: #2b7a77;
+  background: #edf8f7;
+  color: #145a57;
 }
 
 .field-grid {

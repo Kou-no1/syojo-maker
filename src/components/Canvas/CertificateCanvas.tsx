@@ -162,6 +162,35 @@ function renderText(layer: TextLayer, previewName: string) {
   return base.replaceAll('{{name}}', previewName || '氏名')
 }
 
+function wrapText(context: CanvasRenderingContext2D, text: string, maxWidth: number) {
+  return text.split('\n').flatMap((paragraph) => {
+    if (!paragraph) {
+      return ['']
+    }
+
+    const wrappedLines: string[] = []
+    let currentLine = ''
+
+    Array.from(paragraph).forEach((char) => {
+      const nextLine = `${currentLine}${char}`
+
+      if (!currentLine || context.measureText(nextLine).width <= maxWidth) {
+        currentLine = nextLine
+        return
+      }
+
+      wrappedLines.push(currentLine)
+      currentLine = char
+    })
+
+    if (currentLine) {
+      wrappedLines.push(currentLine)
+    }
+
+    return wrappedLines
+  })
+}
+
 function drawTextLayer(
   context: CanvasRenderingContext2D,
   layer: TextLayer,
@@ -180,14 +209,15 @@ function drawTextLayer(
     context.setLineDash([])
   }
 
-  const lines = renderText(layer, previewName).split('\n')
+  const rawText = renderText(layer, previewName)
+  const sourceLines = rawText.split('\n')
   let fontSize = layer.fontSize
   const maxWidth = layer.width - 4
 
   if (layer.bind === 'name') {
     while (fontSize > 8) {
       context.font = `700 ${fontSize}px "${layer.font}", "Yu Mincho", serif`
-      const widest = Math.max(...lines.map((line) => context.measureText(line).width))
+      const widest = Math.max(...sourceLines.map((line) => context.measureText(line).width))
       if (widest <= maxWidth) {
         break
       }
@@ -199,10 +229,13 @@ function drawTextLayer(
   context.font = `${layer.bind === 'name' ? 700 : 500} ${fontSize}px "${layer.font}", "Yu Mincho", serif`
   context.textBaseline = 'middle'
   context.textAlign = layer.align
+  drawRoundedRect(context, -layer.width / 2, -layer.height / 2, layer.width, layer.height, 0)
+  context.clip()
 
   const alignX =
     layer.align === 'left' ? -layer.width / 2 + 2 : layer.align === 'right' ? layer.width / 2 - 2 : 0
   const lineHeight = fontSize * 1.45
+  const lines = layer.bind === 'name' ? sourceLines : wrapText(context, rawText, maxWidth)
   const startY = -(lineHeight * (lines.length - 1)) / 2
 
   lines.forEach((line, index) => {
@@ -524,8 +557,8 @@ export function CertificateCanvas({
 
     setAlignmentGuides([])
     onChangeLayer(dragState.id, {
-      width: Math.max(12, dragState.layerWidth + dx),
-      height: Math.max(8, dragState.layerHeight + dy),
+      width: clamp(dragState.layerWidth + dx, 12, Math.max(12, page.widthMm - dragState.layerX)),
+      height: clamp(dragState.layerHeight + dy, 8, Math.max(8, page.heightMm - dragState.layerY)),
     })
   }
 
